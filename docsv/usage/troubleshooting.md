@@ -96,6 +96,40 @@ logging setting (e.g. `sqlfluff lint /my/model.sql -v`, or `-vv`, or
 `-vvvvvv`) you'll get a readout of the root config that SQLFluff is using.
 This can help debug which values are being used.
 
+### Why SQLFluff Discards a Fix in Templated SQL
+
+If you see `Discarding fixes that touch templated code` in verbose output,
+SQLFluff found a change it couldn't safely apply to the template. This can
+happen even when the SQL renders and parses successfully.
+
+For example, save this Jinja template as `example.sql`:
+
+```sql
+{% set cols = 'a.id,b.id' %}
+SELECT {{ cols }} FROM a JOIN b WHERE a.id = b.id;
+```
+
+A nearby log entry for another rule can be misleading. Inspect the rendered
+SQL and run each rule separately without changing the file:
+
+```bash
+sqlfluff render --dialect sqlite example.sql
+sqlfluff lint --dialect sqlite --rules CV12 -vvvv example.sql
+sqlfluff lint --dialect sqlite --rules LT01 -vvvv example.sql
+```
+
+- `CV12` flags the join condition in `WHERE`. SQLFluff can move it to an
+  `ON` clause because the condition appears directly in the source.
+- `LT01` produces the discard message. The rendered SQL contains
+  `a.id,b.id`, but Jinja generated the comma from the value of `cols`.
+  Change that value to `'a.id, b.id'` and render the file again to check
+  the spacing.
+
+With the default [templating settings](/configuration/templating/), the
+`LT01` check can pass even though the verbose log shows the discarded fix.
+Setting `ignore_templated_areas = False` in `[sqlfluff]` makes the spacing
+violation visible here. It doesn't make the edit safe to apply.
+
 ## 2. Isolating SQLFluff
 
 If you're still getting strange errors, then the next most useful thing you
